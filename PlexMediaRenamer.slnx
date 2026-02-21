@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="PRD.md" />
+  </Folder>
+  <Project Path="PlexMediaRenamer.Core/PlexMediaRenamer.Core.csproj" />
+  <Project Path="PlexMediaRenamer.UI/PlexMediaRenamer.UI.csproj" />
+</Solution>
