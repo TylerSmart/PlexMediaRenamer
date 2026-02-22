@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FuzzySharp;
 using PlexMediaRenamer.Core.Models;
 
@@ -63,12 +64,16 @@ public class MediaRenamerService(TmdbService tmdbService)
             // PRIORITY 1: Fuzzy match by episode name when a title is present
             if (!string.IsNullOrWhiteSpace(parsed.CleanedTitle))
             {
-                var match = FuzzyMatchEpisode(parsed.CleanedTitle, allEpisodes);
-                if (match != null)
+                var titleForMatching = StripSeriesPrefix(parsed.CleanedTitle, selected.Name);
+                if (!string.IsNullOrWhiteSpace(titleForMatching))
                 {
-                    matchedSeason = match.Value.Season;
-                    matchedEpisode = match.Value.Episode;
-                    episodeName = match.Value.Name;
+                    var match = FuzzyMatchEpisode(titleForMatching, allEpisodes);
+                    if (match != null)
+                    {
+                        matchedSeason = match.Value.Season;
+                        matchedEpisode = match.Value.Episode;
+                        episodeName = match.Value.Name;
+                    }
                 }
             }
 
@@ -389,6 +394,13 @@ public class MediaRenamerService(TmdbService tmdbService)
         }
 
         return bestScore >= FuzzyMatchThreshold ? bestMatch : null;
+    }
+
+    private static string StripSeriesPrefix(string cleanedTitle, string seriesName)
+    {
+        var result = cleanedTitle.Replace(seriesName, "", StringComparison.OrdinalIgnoreCase).Trim();
+        result = Regex.Replace(result, @"\(\d{4}\)", "").Trim();
+        return result.Trim(' ', '-', '.', '_');
     }
 
     private static bool TryParseYear(string? dateStr, out int year)
