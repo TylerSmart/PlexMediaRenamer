@@ -12,7 +12,7 @@ public class MediaRenamerService(TmdbService tmdbService)
     public Func<string, List<string>, int>? OnDisambiguate { get; set; }
 
     public async Task<List<RenameOperation>> PlanTvSeriesAsync(
-        string directoryPath, IProgress<string>? progress = null)
+        string directoryPath, bool flatten = false, IProgress<string>? progress = null)
     {
         var operations = new List<RenameOperation>();
         var dirName = Path.GetFileName(
@@ -45,13 +45,13 @@ public class MediaRenamerService(TmdbService tmdbService)
             .Where(FileNameParser.IsMediaFile)
             .ToList();
 
-        var unknownDir = Path.Combine(directoryPath, "Unknown");
+        var unknownDir = flatten ? Path.Combine(directoryPath, "Unknown") : null;
 
         progress?.Report($"Planning renames for {files.Count} file(s)...");
 
         foreach (var file in files)
         {
-            if (Path.GetDirectoryName(file)!
+            if (unknownDir != null && Path.GetDirectoryName(file)!
                 .Equals(unknownDir, StringComparison.OrdinalIgnoreCase))
                 continue;
 
@@ -90,7 +90,9 @@ public class MediaRenamerService(TmdbService tmdbService)
                     matchedSeason.Value, matchedEpisode.Value,
                     episodeName, parsed.Tags, parsed.Extension);
 
-                var newPath = Path.Combine(directoryPath, newName);
+                var newPath = flatten
+                    ? Path.Combine(directoryPath, newName)
+                    : Path.Combine(Path.GetDirectoryName(file)!, newName);
 
                 if (string.Equals(file, newPath, StringComparison.OrdinalIgnoreCase))
                 {
@@ -99,7 +101,8 @@ public class MediaRenamerService(TmdbService tmdbService)
                         SourcePath = file,
                         DestinationPath = newPath,
                         Action = RenameAction.Skip,
-                        Reason = "Already named correctly"
+                        Reason = "Already named correctly",
+                        Group = dirName
                     });
                 }
                 else if (File.Exists(newPath))
@@ -109,7 +112,8 @@ public class MediaRenamerService(TmdbService tmdbService)
                         SourcePath = file,
                         DestinationPath = newPath,
                         Action = RenameAction.Skip,
-                        Reason = "Destination already exists"
+                        Reason = "Destination already exists",
+                        Group = dirName
                     });
                 }
                 else
@@ -118,13 +122,14 @@ public class MediaRenamerService(TmdbService tmdbService)
                     {
                         SourcePath = file,
                         DestinationPath = newPath,
-                        Action = RenameAction.Rename
+                        Action = RenameAction.Rename,
+                        Group = dirName
                     });
                 }
             }
-            else
+            else if (flatten)
             {
-                var destPath = Path.Combine(unknownDir, Path.GetFileName(file));
+                var destPath = Path.Combine(unknownDir!, Path.GetFileName(file));
 
                 if (string.Equals(file, destPath, StringComparison.OrdinalIgnoreCase))
                 {
@@ -133,7 +138,8 @@ public class MediaRenamerService(TmdbService tmdbService)
                         SourcePath = file,
                         DestinationPath = destPath,
                         Action = RenameAction.Skip,
-                        Reason = "Already in Unknown folder"
+                        Reason = "Already in Unknown folder",
+                        Group = dirName
                     });
                 }
                 else if (File.Exists(destPath))
@@ -143,7 +149,8 @@ public class MediaRenamerService(TmdbService tmdbService)
                         SourcePath = file,
                         DestinationPath = destPath,
                         Action = RenameAction.Skip,
-                        Reason = "Destination already exists in Unknown"
+                        Reason = "Destination already exists in Unknown",
+                        Group = dirName
                     });
                 }
                 else
@@ -152,9 +159,21 @@ public class MediaRenamerService(TmdbService tmdbService)
                     {
                         SourcePath = file,
                         DestinationPath = destPath,
-                        Action = RenameAction.MoveToUnknown
+                        Action = RenameAction.MoveToUnknown,
+                        Group = dirName
                     });
                 }
+            }
+            else
+            {
+                operations.Add(new RenameOperation
+                {
+                    SourcePath = file,
+                    DestinationPath = file,
+                    Action = RenameAction.Skip,
+                    Reason = "Could not match episode",
+                    Group = dirName
+                });
             }
         }
 
@@ -261,6 +280,87 @@ public class MediaRenamerService(TmdbService tmdbService)
                     SourcePath = file,
                     DestinationPath = newPath,
                     Action = RenameAction.Rename
+                });
+            }
+        }
+
+        return operations;
+    }
+
+    public async Task<List<RenameOperation>> PlanMovieDirectoryAsync(
+        string directoryPath, IProgress<string>? progress = null)
+    {
+        var operations = new List<RenameOperation>();
+        var dirName = Path.GetFileName(
+            directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        var dirParsed = FileNameParser.Parse(Path.Combine("_", dirName + ".tmp"));
+        var searchQuery = !string.IsNullOrWhiteSpace(dirParsed.CleanedTitle)
+            ? dirParsed.CleanedTitle
+            : dirName;
+
+        progress?.Report($"Searching for \"{searchQuery}\" on TMDB...");
+        var results = await tmdbService.SearchMovieAsync(searchQuery);
+
+        if (results.Count == 0)
+        {
+            progress?.Report($"No TMDB results for \"{searchQuery}\".");
+            return operations;
+        }
+
+        var selected = SelectMovieResult(searchQuery, dirParsed.Year, results);
+        if (selected == null) return operations;
+
+        if (!TryParseYear(selected.ReleaseDate, out var releaseYear))
+        {
+            progress?.Report($"Could not determine release year for: {selected.Title}");
+            return operations;
+        }
+
+        var files = Directory.GetFiles(directoryPath, "*", SearchOption.AllDirectories)
+            .Where(FileNameParser.IsMediaFile)
+            .ToList();
+
+        foreach (var file in files)
+        {
+            var fileParsed = FileNameParser.Parse(file);
+
+            var newName = FileNameFormatter.FormatMovie(
+                selected.Title, releaseYear,
+                fileParsed.Tags, fileParsed.Extension);
+
+            var newPath = Path.Combine(Path.GetDirectoryName(file)!, newName);
+
+            if (string.Equals(file, newPath, StringComparison.OrdinalIgnoreCase))
+            {
+                operations.Add(new RenameOperation
+                {
+                    SourcePath = file,
+                    DestinationPath = newPath,
+                    Action = RenameAction.Skip,
+                    Reason = "Already named correctly",
+                    Group = dirName
+                });
+            }
+            else if (File.Exists(newPath))
+            {
+                operations.Add(new RenameOperation
+                {
+                    SourcePath = file,
+                    DestinationPath = newPath,
+                    Action = RenameAction.Skip,
+                    Reason = "Destination already exists",
+                    Group = dirName
+                });
+            }
+            else
+            {
+                operations.Add(new RenameOperation
+                {
+                    SourcePath = file,
+                    DestinationPath = newPath,
+                    Action = RenameAction.Rename,
+                    Group = dirName
                 });
             }
         }

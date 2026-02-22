@@ -13,6 +13,7 @@ public class RenameOperation
     public required string DestinationPath { get; init; }
     public required RenameAction Action { get; init; }
     public string? Reason { get; init; }
+    public string? Group { get; init; }
 
     public string OriginalName => Path.GetFileName(SourcePath);
 

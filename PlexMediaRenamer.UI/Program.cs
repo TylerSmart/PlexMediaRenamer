@@ -61,6 +61,25 @@ var mediaType = AnsiConsole.Prompt(
         .HighlightStyle(new Style(Color.DodgerBlue1))
         .AddChoices("TV Series", "Movies"));
 
+// Prompt: scope
+var singleLabel = mediaType == "TV Series" ? "Single series" : "Single movie directory";
+var batchLabel = mediaType == "TV Series"
+    ? "Batch (folder of multiple series)"
+    : "Batch (folder of multiple movies)";
+var scope = AnsiConsole.Prompt(
+    new SelectionPrompt<string>()
+        .Title("Directory [green]scope[/]?")
+        .HighlightStyle(new Style(Color.DodgerBlue1))
+        .AddChoices(singleLabel, batchLabel));
+var batch = scope == batchLabel;
+
+// Prompt: flatten (TV only)
+var flatten = false;
+if (mediaType == "TV Series")
+{
+    flatten = AnsiConsole.Confirm("Flatten directory structure?", defaultValue: false);
+}
+
 // Prompt: mode
 var mode = AnsiConsole.Prompt(
     new SelectionPrompt<string>()
@@ -89,6 +108,7 @@ renamer.OnDisambiguate = (prompt, options) =>
 
 // Plan operations
 List<RenameOperation> operations = [];
+var processedDirs = batch ? Directory.GetDirectories(path) : [path];
 
 await AnsiConsole.Status()
     .Spinner(Spinner.Known.Dots)
@@ -97,9 +117,15 @@ await AnsiConsole.Status()
     {
         var progress = new Progress<string>(msg => ctx.Status(Markup.Escape(msg)));
 
-        operations = mediaType == "TV Series"
-            ? await renamer.PlanTvSeriesAsync(path, progress)
-            : await renamer.PlanMoviesAsync(path, progress);
+        foreach (var dir in processedDirs)
+        {
+            if (mediaType == "TV Series")
+                operations.AddRange(await renamer.PlanTvSeriesAsync(dir, flatten, progress));
+            else if (batch)
+                operations.AddRange(await renamer.PlanMovieDirectoryAsync(dir, progress));
+            else
+                operations.AddRange(await renamer.PlanMoviesAsync(dir, progress));
+        }
     });
 
 if (operations.Count == 0)
@@ -118,9 +144,19 @@ var table = new Table()
     .AddColumn(new TableColumn("[bold]New Name[/]"));
 
 int renamedCount = 0, unknownCount = 0, skippedCount = 0;
+var showGroups = operations.Select(o => o.Group).Where(g => g != null).Distinct().Count() > 1;
+string? currentGroup = null;
 
 foreach (var op in operations)
 {
+    if (showGroups && op.Group != currentGroup)
+    {
+        if (currentGroup != null)
+            table.AddEmptyRow();
+        table.AddRow($"[bold dodgerblue1]{Markup.Escape(op.Group ?? "")}[/]", "", "");
+        currentGroup = op.Group;
+    }
+
     var (statusIcon, style) = op.Action switch
     {
         RenameAction.Rename => ("\u2714 Rename", "green"),
@@ -171,8 +207,11 @@ else
 
     MediaRenamerService.ExecutePlan(operations, confirm);
 
-    if (mediaType == "TV Series")
-        MediaRenamerService.CleanEmptyDirectories(path);
+    if (mediaType == "TV Series" && flatten)
+    {
+        foreach (var dir in processedDirs)
+            MediaRenamerService.CleanEmptyDirectories(dir);
+    }
 
     AnsiConsole.WriteLine();
     AnsiConsole.MarkupLine("[green]\u2714 All operations completed successfully.[/]");
