@@ -11,13 +11,17 @@ public static class FileNameFormatter
     public static string FormatTvEpisode(
         string seriesName, int startYear,
         int season, int episode,
-        string episodeName, List<string> tags, string extension)
+        string episodeName, List<string> tags, string extension,
+        int maxEpisodeInSeason = 0)
     {
         var cleanSeriesName = SanitizeFileName(seriesName);
         var cleanEpisodeName = SanitizeFileName(episodeName);
         var tagString = tags.Count > 0 ? " " + string.Join(" ", tags) : "";
 
-        return $"{cleanSeriesName} ({startYear}) - S{season:D2}E{episode:D2} - {cleanEpisodeName}{tagString}{extension}";
+        var episodeWidth = maxEpisodeInSeason >= 100 ? 3 : 2;
+        var episodeNum = episode.ToString().PadLeft(episodeWidth, '0');
+
+        return $"{cleanSeriesName} ({startYear}) - S{season:D2}E{episodeNum} - {cleanEpisodeName}{tagString}{extension}";
     }
 
     public static string FormatMovie(

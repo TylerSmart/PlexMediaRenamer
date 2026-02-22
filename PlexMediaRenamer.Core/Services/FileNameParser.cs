@@ -12,7 +12,7 @@ public static class FileNameParser
     };
 
     private static readonly Regex TagRegex = new(@"\[([^\]]*)\]", RegexOptions.Compiled);
-    private static readonly Regex SeasonEpisodeRegex = new(@"[Ss](\d{1,2})\s*[Ee](\d{1,2})", RegexOptions.Compiled);
+    private static readonly Regex SeasonEpisodeRegex = new(@"[Ss](\d{1,2})\s*[Ee](\d{1,3})", RegexOptions.Compiled);
     private static readonly Regex YearRegex = new(@"\b((?:19|20)\d{2})\s*$", RegexOptions.Compiled);
     private static readonly Regex CleanupRegex = new(@"[\s._]+", RegexOptions.Compiled);
 

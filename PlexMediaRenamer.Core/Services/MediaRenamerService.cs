@@ -17,17 +17,18 @@ public class MediaRenamerService(TmdbService tmdbService)
         var operations = new List<RenameOperation>();
         var dirName = Path.GetFileName(
             directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var (searchQuery, _) = ParseDirectoryName(dirName);
 
-        progress?.Report($"Searching for \"{dirName}\" on TMDB...");
+        progress?.Report($"Searching for \"{searchQuery}\" on TMDB...");
 
-        var results = await tmdbService.SearchTvAsync(dirName);
+        var results = await tmdbService.SearchTvAsync(searchQuery);
         if (results.Count == 0)
         {
             progress?.Report("No results found on TMDB.");
             return operations;
         }
 
-        var selected = SelectTvResult(dirName, results);
+        var selected = SelectTvResult(searchQuery, results);
         if (selected == null) return operations;
 
         if (!TryParseYear(selected.FirstAirDate, out var startYear))
@@ -40,6 +41,9 @@ public class MediaRenamerService(TmdbService tmdbService)
 
         var allEpisodes = await LoadAllEpisodesAsync(selected.Id);
         var episodeMap = allEpisodes.ToDictionary(e => (e.Season, e.Episode), e => e.Name);
+        var maxEpisodesPerSeason = allEpisodes
+            .GroupBy(e => e.Season)
+            .ToDictionary(g => g.Key, g => g.Max(e => e.Episode));
 
         var files = Directory.GetFiles(directoryPath, "*", SearchOption.AllDirectories)
             .Where(FileNameParser.IsMediaFile)
@@ -85,10 +89,12 @@ public class MediaRenamerService(TmdbService tmdbService)
 
             if (matchedSeason.HasValue && matchedEpisode.HasValue && episodeName != null)
             {
+                var maxEp = maxEpisodesPerSeason.GetValueOrDefault(matchedSeason.Value, 0);
                 var newName = FileNameFormatter.FormatTvEpisode(
                     selected.Name, startYear,
                     matchedSeason.Value, matchedEpisode.Value,
-                    episodeName, parsed.Tags, parsed.Extension);
+                    episodeName, parsed.Tags, parsed.Extension,
+                    maxEp);
 
                 var newPath = flatten
                     ? Path.Combine(directoryPath, newName)
@@ -293,11 +299,7 @@ public class MediaRenamerService(TmdbService tmdbService)
         var operations = new List<RenameOperation>();
         var dirName = Path.GetFileName(
             directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-
-        var dirParsed = FileNameParser.Parse(Path.Combine("_", dirName + ".tmp"));
-        var searchQuery = !string.IsNullOrWhiteSpace(dirParsed.CleanedTitle)
-            ? dirParsed.CleanedTitle
-            : dirName;
+        var (searchQuery, yearHint) = ParseDirectoryName(dirName);
 
         progress?.Report($"Searching for \"{searchQuery}\" on TMDB...");
         var results = await tmdbService.SearchMovieAsync(searchQuery);
@@ -308,7 +310,7 @@ public class MediaRenamerService(TmdbService tmdbService)
             return operations;
         }
 
-        var selected = SelectMovieResult(searchQuery, dirParsed.Year, results);
+        var selected = SelectMovieResult(searchQuery, yearHint, results);
         if (selected == null) return operations;
 
         if (!TryParseYear(selected.ReleaseDate, out var releaseYear))
@@ -463,7 +465,7 @@ public class MediaRenamerService(TmdbService tmdbService)
 
         var allEpisodes = new List<(int Season, int Episode, string Name)>();
 
-        foreach (var season in details.Seasons.Where(s => s.SeasonNumber > 0))
+        foreach (var season in details.Seasons.Where(s => s.SeasonNumber >= 0))
         {
             var seasonDetails = await tmdbService.GetSeasonDetailsAsync(seriesId, season.SeasonNumber);
             if (seasonDetails == null) continue;
@@ -501,6 +503,20 @@ public class MediaRenamerService(TmdbService tmdbService)
         var result = cleanedTitle.Replace(seriesName, "", StringComparison.OrdinalIgnoreCase).Trim();
         result = Regex.Replace(result, @"\(\d{4}\)", "").Trim();
         return result.Trim(' ', '-', '.', '_');
+    }
+
+    private static (string SearchQuery, int? Year) ParseDirectoryName(string dirName)
+    {
+        int? year = null;
+        var yearMatch = Regex.Match(dirName, @"\((\d{4})\)\s*$");
+        if (yearMatch.Success)
+            year = int.Parse(yearMatch.Groups[1].Value);
+
+        var query = Regex.Replace(dirName, @"\s*\(\d{4}\)", "").Trim();
+        query = Regex.Replace(query, @"\[[^\]]*\]", "").Trim();
+        query = query.Trim(' ', '-', '.', '_');
+
+        return (string.IsNullOrWhiteSpace(query) ? dirName : query, year);
     }
 
     private static bool TryParseYear(string? dateStr, out int year)

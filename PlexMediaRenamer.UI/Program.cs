@@ -159,9 +159,9 @@ foreach (var op in operations)
 
     var (statusIcon, style) = op.Action switch
     {
-        RenameAction.Rename => ("\u2714 Rename", "green"),
+        RenameAction.Rename => ("+ Rename", "green"),
         RenameAction.MoveToUnknown => ("? Unknown", "yellow"),
-        RenameAction.Skip => ("\u2014 Skip", "dim"),
+        RenameAction.Skip => ("- Skip", "dim"),
         _ => ("?", "red")
     };
 
@@ -189,7 +189,7 @@ if (dryRun)
 {
     AnsiConsole.WriteLine();
     AnsiConsole.Write(
-        new Panel("[blue]DRY RUN[/] — No files were modified. Run again without dry run to apply changes.")
+        new Panel("[blue]DRY RUN[/] -- No files were modified. Run again without dry run to apply changes.")
             .BorderStyle(new Style(Color.Blue))
             .Padding(1, 0));
 }
@@ -200,7 +200,7 @@ else
         {
             var actionLabel = op.Action == RenameAction.Rename ? "Rename" : "Move to Unknown";
             return AnsiConsole.Confirm(
-                $"[bold]{Markup.Escape(actionLabel)}:[/] {Markup.Escape(op.OriginalName)} \u2192 [green]{Markup.Escape(op.NewName)}[/]?",
+                $"[bold]{Markup.Escape(actionLabel)}:[/] {Markup.Escape(op.OriginalName)} -> [green]{Markup.Escape(op.NewName)}[/]?",
                 defaultValue: true);
         }
         : null;
@@ -214,5 +214,5 @@ else
     }
 
     AnsiConsole.WriteLine();
-    AnsiConsole.MarkupLine("[green]\u2714 All operations completed successfully.[/]");
+    AnsiConsole.MarkupLine("[green]Done! All operations completed successfully.[/]");
 }
